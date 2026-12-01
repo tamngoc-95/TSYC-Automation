@@ -93,6 +93,23 @@ the runner records from confirmed answers.
 Pack (gitignored): `data/output/multilingual_pilot/20261127T124722Z_TSYC-FAHASA-2026-006-CAN-0001/`, holding
 `before_vi_product.json`, `before_catalog.json` and `expected_translations.json`.
 
+## 6a. Re-verification 2026-12-01 (read-only)
+
+- 19 FAHASA VI drafts live (004-0001..0005, 005-0002..0004, 006-0001..0005, 007-0001/0002/0004..0007).
+  A GET with context=edit on all 19 shows `draft`, empty regular, sale and price, `manage_stock` true,
+  stock 0, backorders `yes`, the SKU matches, and `date_modified_gmt` equals `date_created_gmt` (no owner edits).
+- All 19 have VI, EN and DE `APPROVED` content.
+- 0 EN/DE copies and 0 Polylang groups across the 57 FAHASA SKUs (`audit_woo_translation_groups.py`).
+- The catalog still holds 1987 products. #5416 is unchanged, so the pilot pack is still valid.
+  Retake the fingerprint immediately before any write.
+- The live `wp-json/` has no `tsyc/*` namespace. `pll/v1` still offers only `languages` and `settings`.
+- `data/raw/site_copy/` does not exist, so step 1 (authorization A) has not started.
+- Held, with no Woo product: 005-0001 and 005-0005 (VI `REVIEW_REQUIRED`, series-only text),
+  and 007-0003 (FAILED reference crawl).
+
+Once B passes, the remaining 18 books follow the same path. Run them one at a time with the same
+read-back checks. Add the bridge stage to `run_batch.py` only after the pilot has proven it.
+
 ## 7. Authorization requested (two separate decisions)
 
 **A. Now.** "I authorize exporting tiemsachyeucon.com with All-in-One WP Migration and running Gate A
