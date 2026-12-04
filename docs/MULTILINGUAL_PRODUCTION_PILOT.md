@@ -107,6 +107,11 @@ Pack (gitignored): `data/output/multilingual_pilot/20261127T124722Z_TSYC-FAHASA-
 - Held, with no Woo product: 005-0001 and 005-0005 (VI `REVIEW_REQUIRED`, series-only text),
   and 007-0003 (FAILED reference crawl).
 
+2026-12-04 (offline, site unreachable): the 19-book EN/DE queue is prepared and dry-run verified in
+`MULTILINGUAL_DRAFT_QUEUE.md`. All 19 are `READY_PENDING_REMOTE_RECHECK`, and 004-0001..0005 and 005-0002..0004
+are back in the queue. The pilot bodies are identical to this pack. Open item: the catalog-check marker is not
+stored for 13 books (that file, section 3).
+
 Once B passes, the remaining 18 books follow the same path. Run them one at a time with the same
 read-back checks. Add the bridge stage to `run_batch.py` only after the pilot has proven it.
 
