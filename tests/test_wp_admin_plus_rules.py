@@ -163,6 +163,41 @@ def test_missing_or_extra_new_products_fail():
     assert rules.NEW_PRODUCT_MISSING in missing.findings
 
 
+# --- concurrent owner activity during a batch -------------------------------------------
+
+def test_owner_work_away_from_the_save_is_excused_but_reported():
+    """2026-12-05: the owner published products while the batch ran."""
+    before = snapshot(catalog_row(VI), catalog_row(OTHER, sku=""))
+    after = copy.deepcopy(before)
+    after[OTHER]["date_modified_gmt"] = "2026-12-05T16:15:11"
+    after[5497] = catalog_row(5497, sku="", modified="2026-12-05T16:18:35")
+    after[EN] = catalog_row(EN, modified="2026-12-05T16:13:40")
+    excused = rules.concurrent_activity(before, after, group_ids=[VI], new_id=EN,
+                                        save_time_gmt="2026-12-05T16:13:40")
+    assert excused == [OTHER, 5497]
+    result = rules.evaluate_readback(before, after, group_ids=[VI], canonical_sku=SKU,
+                                     new_product=new_product(EN), expected_content=None, concurrent_ids=excused)
+    assert result.passed, result.findings
+
+
+def test_change_at_the_save_second_is_never_excused():
+    before = snapshot(catalog_row(VI), catalog_row(OTHER, sku=""))
+    after = copy.deepcopy(before)
+    after[OTHER]["date_modified_gmt"] = "2026-12-05T16:13:41"
+    assert rules.concurrent_activity(before, after, group_ids=[VI], new_id=EN,
+                                     save_time_gmt="2026-12-05T16:13:40") == []
+
+
+def test_group_members_are_never_excused():
+    before = snapshot(catalog_row(VI))
+    after = copy.deepcopy(before)
+    after[VI]["stock_quantity"] = 5
+    after[VI]["date_modified_gmt"] = "2026-12-05T18:00:00"
+    excused = rules.concurrent_activity(before, after, group_ids=[VI], new_id=EN,
+                                        save_time_gmt="2026-12-05T16:13:40")
+    assert excused == []
+
+
 # --- interrupted creation -----------------------------------------------------------------
 
 def test_interrupted_book_creates_only_the_missing_language():

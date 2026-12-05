@@ -20,6 +20,7 @@ import html
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from src.domain import woo_translation_group as wtg
@@ -120,6 +121,47 @@ def _text(value: Any) -> str:
     return " ".join(stripped.split())
 
 
+CONCURRENT_WINDOW_SECONDS = 5
+
+
+def _seconds(stamp: Any) -> float | None:
+    try:
+        return datetime.fromisoformat(str(stamp)).timestamp()
+    except ValueError:
+        return None
+
+
+def concurrent_activity(
+    before: Mapping[int, Mapping[str, Any]],
+    after: Mapping[int, Mapping[str, Any]],
+    *,
+    group_ids: Iterable[int],
+    new_id: int | None,
+    save_time_gmt: str,
+    window_seconds: int = CONCURRENT_WINDOW_SECONDS,
+) -> list[int]:
+    """Products outside the group that changed or appeared, but whose
+    ``date_modified_gmt`` is clearly away from the "+" save. The owner edits the
+    shop while a batch runs (observed 2026-12-05), so such changes are someone
+    else's work and are reported, not attributed to the save.
+
+    A change at (or near) the save second, or without a readable timestamp, is
+    never excused: a save's sibling writes carry the save second.
+    """
+    save = _seconds(save_time_gmt)
+    group = set(group_ids) | ({new_id} if new_id is not None else set())
+    if save is None:
+        return []
+    excused: list[int] = []
+    for pid, now in after.items():
+        if pid in group or before.get(pid) == now:
+            continue
+        stamp = _seconds(now.get("date_modified_gmt"))
+        if stamp is not None and abs(stamp - save) > window_seconds:
+            excused.append(pid)
+    return sorted(excused)
+
+
 def evaluate_readback(
     before: Mapping[int, Mapping[str, Any]],
     after: Mapping[int, Mapping[str, Any]],
@@ -128,6 +170,7 @@ def evaluate_readback(
     canonical_sku: str,
     new_product: Mapping[str, Any] | None,
     expected_content: Mapping[str, str] | None,
+    concurrent_ids: Iterable[int] = (),
 ) -> ReadbackResult:
     """Classify one "+" save from whole-catalog snapshots taken right before and after it.
 
@@ -138,6 +181,9 @@ def evaluate_readback(
     """
     group = set(group_ids)
     findings: list[str] = []
+    excused = set(concurrent_ids) - group
+    before = {pid: row for pid, row in before.items() if pid not in excused}
+    after = {pid: row for pid, row in after.items() if pid not in excused}
     new_ids = sorted(set(after) - set(before))
     gone = sorted(set(before) - set(after))
     findings += [f"{PRODUCT_GONE}:{pid}" for pid in gone]
