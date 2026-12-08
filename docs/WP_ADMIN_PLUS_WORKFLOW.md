@@ -55,3 +55,21 @@ draft can be re-created over a group.
   `backfill_language_product_mapping.py`.
 - Attributes are not copied by "+". The existing EN/DE copies on the site have none either.
 - Stock and price are not synchronised across the group (unchanged site architecture).
+
+## 5. First batch closed (2026-12-08)
+
+The owner published and priced all 19 VI books of the first batch on 2026-12-07, and also published
+the four complete trios. Owner decision 2026-12-08: no missing translation is created for an
+owner-published product. Those books are `OWNER_MANAGED_PUBLISHED`:
+
+- `audit_woo_remote_status.py --apply` moved `internal_products.woocommerce_status` to `PUBLISHED` (local only).
+- `multilingual_queue` holds any book whose status is `PUBLISHED`/`READY_TO_PUBLISH` as
+  `OWNER_MANAGED_PUBLISHED`: no package, no operation, never re-queued.
+
+Final groups: complete 5416/5446/5447, 5394/5496/5498, 5396/5500/5501, 5398/5502/5503. 004-0004
+#5400 + owner EN #5521 (Vietnamese text, `OWNER_CONTENT_REPAIR_REQUIRED`), no DE. 14 VI-only.
+Closure record: `data/output/multilingual_pilot/20261205_batch18/BATCH_CLOSURE.json`.
+
+New books follow the same "+" steps right after their VI draft is created, before the owner prices it.
+A "+" on a VI product that is published or priced is refused (`check_editor_prefill` PRICE_PRESENT,
+and the owner-work rule).

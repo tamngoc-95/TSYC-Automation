@@ -13,6 +13,10 @@ records, and refuses to call a book ready on an old report alone.
 
 Classification, first match wins:
 
+  OWNER_MANAGED_PUBLISHED       the owner has taken the VI product over
+                                (internal_products.woocommerce_status is
+                                PUBLISHED after remote reconciliation): never
+                                queued again, its missing EN/DE are reported only
   REMOTE_RECOVERY_REQUIRED      a translation operation is unreconciled or
                                 stopped on a side effect, or the VI sync row is
                                 not a clean, verified DRAFT_CREATED
@@ -54,6 +58,7 @@ from src.domain.rules import translation_rules
 
 QUEUE_VERSION = "1.0.0"
 
+OWNER_MANAGED_PUBLISHED = "OWNER_MANAGED_PUBLISHED"
 REMOTE_RECOVERY_REQUIRED = "REMOTE_RECOVERY_REQUIRED"
 MAPPING_CONFLICT = "MAPPING_CONFLICT"
 IDENTITY_HOLD = "IDENTITY_HOLD"
@@ -62,9 +67,12 @@ CONTENT_HOLD = "CONTENT_HOLD"
 ALREADY_COMPLETE = "ALREADY_COMPLETE"
 READY_PENDING_REMOTE_RECHECK = "READY_PENDING_REMOTE_RECHECK"
 CLASSIFICATIONS = (
-    REMOTE_RECOVERY_REQUIRED, MAPPING_CONFLICT, IDENTITY_HOLD, IMAGE_HOLD, CONTENT_HOLD,
+    OWNER_MANAGED_PUBLISHED, REMOTE_RECOVERY_REQUIRED, MAPPING_CONFLICT, IDENTITY_HOLD, IMAGE_HOLD, CONTENT_HOLD,
     ALREADY_COMPLETE, READY_PENDING_REMOTE_RECHECK,
 )
+
+# internal_products.woocommerce_status values meaning the owner manages the product.
+OWNER_MANAGED_WOO_STATUSES = frozenset({"PUBLISHED", "READY_TO_PUBLISH"})
 
 # Not a hold, but must be settled before the first write of the book.
 CATALOG_CHECK_NOT_PERSISTED = "CATALOG_CHECK_NOT_PERSISTED"
@@ -450,6 +458,11 @@ def evaluate_book(records: BookRecords, render: Renderer) -> BookEntry:
         product_code=records.product_code, candidate_code=str(records.candidate.get("candidate_code") or ""),
         internal_product_id=str(product.get("internal_product_id") or ""), title=product.get("title"),
         vi_woo_id=sync.get("woocommerce_product_id"))
+    if product.get("woocommerce_status") in OWNER_MANAGED_WOO_STATUSES:
+        # Owner territory: no package, no operation, never re-queued (owner decision 2026-12-08).
+        entry.hold(OWNER_MANAGED_PUBLISHED, f"internal_products.woocommerce_status is {product.get('woocommerce_status')}: "
+                                            "the owner manages this product; missing EN/DE are reported, never created.")
+        return entry
     _check_operations(entry, records)
     _check_sync(entry, records)
     _check_identity(entry, records)
@@ -509,6 +522,7 @@ def summarize(entries: Sequence[BookEntry]) -> dict[str, Any]:
         "known_vi_woo_ids": {e.product_code: e.vi_woo_id for e in entries},
         "missing_en_woo_ids": [e.product_code for e in entries if e.languages.get("en", {}).get("state") != tcs.CONFIRMED],
         "missing_de_woo_ids": [e.product_code for e in entries if e.languages.get("de", {}).get("state") != tcs.CONFIRMED],
+        "owner_managed_published": [e.product_code for e in entries if e.classification == OWNER_MANAGED_PUBLISHED],
         "mapping_conflicts": [e.product_code for e in entries if e.classification == MAPPING_CONFLICT],
         "remote_reconciliation": [e.product_code for e in entries if e.classification == REMOTE_RECOVERY_REQUIRED],
         "pre_write_items": {code: sum(1 for e in queued if code in e.pre_write)

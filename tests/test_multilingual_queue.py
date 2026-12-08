@@ -157,6 +157,17 @@ def test_a_published_or_priced_vi_is_never_queued() -> None:
         assert mq.evaluate_book(rec, render).classification == mq.REMOTE_RECOVERY_REQUIRED
 
 
+@pytest.mark.parametrize("status", ["PUBLISHED", "READY_TO_PUBLISH"])
+def test_an_owner_managed_published_book_is_excluded_and_never_queued(status: str) -> None:
+    rec = records(internal_product={**records().internal_product, "woocommerce_status": status})
+    entry = mq.evaluate_book(rec, render)
+    assert entry.classification == mq.OWNER_MANAGED_PUBLISHED and not entry.queued
+    assert entry.languages == {} and entry.operations == []
+    mq.assign_batches([entry], pilot=CODE)
+    assert entry.batch == mq.HELD
+    assert mq.summarize([entry])["owner_managed_published"] == [CODE]
+
+
 def test_an_owner_removed_book_is_a_mapping_conflict() -> None:
     entry = mq.evaluate_book(with_sync(remote_removal={"state": "REMOTE_TRASHED"}), render)
     assert entry.classification == mq.MAPPING_CONFLICT
