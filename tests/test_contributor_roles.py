@@ -136,3 +136,22 @@ def test_existing_record_is_never_silently_overwritten():
 def test_unknown_role_is_refused():
     plan = rcr.plan_record(PRODUCT, REFERENCES, [{"name": "Hiếu Minh", "role": "WRITER"}], EVIDENCE, "t")
     assert plan["outcome"] == rcr.REFUSED
+
+
+def test_compiler_credit_is_never_presented_as_author():
+    # 2026-12-14: "Biên soạn: Brijbasi Art Press | Người dịch: Đức Nhân" (FAHASA-2026-009-CAN-0001).
+    author_field = "Brijbasi Art Press"
+    credit = "Biên soạn: Brijbasi Art Press | Người dịch: Đức Nhân"
+    roles = [{"name": "Brijbasi Art Press", "role": "COMPILER"}, {"name": "Đức Nhân", "role": "TRANSLATOR"}]
+    pairs = contributor_roles.normalize_contributors(roles)
+    assert contributor_roles.check_against_evidence(author_field, pairs, credit) == []
+    product = {"author": author_field, "product_metadata": {"contributor_roles": {"contributors": roles}}}
+    attrs = woo_presentation.comparable_attributes(woo_presentation.build_attributes(product, {"product_details": ""}))
+    assert attrs[:2] == [("Biên soạn", ("Brijbasi Art Press",)), ("Người dịch", ("Đức Nhân",))]
+    assert "Tác giả" not in [name for name, _ in attrs]
+
+
+def test_compiler_must_already_be_in_the_author_field():
+    pairs = contributor_roles.normalize_contributors([{"name": "X Press", "role": "COMPILER"}])
+    reasons = contributor_roles.check_against_evidence("Someone Else", pairs, "Biên soạn: X Press")
+    assert any("not in the verified author field" in r for r in reasons)

@@ -32,6 +32,10 @@ METADATA_KEY = "contributor_roles"
 AUTHOR = "AUTHOR"
 ORIGINAL_AUTHOR = "ORIGINAL_AUTHOR"
 RETELLER = "RETELLER"
+# 2026-12-14: a cover crediting "Biên soạn: X" (compiled/edited by -- e.g.
+# Brijbasi Art Press) names a compiler, not an author. Like AUTHOR/RETELLER
+# the name must already be in the verified author field.
+COMPILER = "COMPILER"
 TRANSLATOR = "TRANSLATOR"
 ILLUSTRATOR = "ILLUSTRATOR"
 
@@ -40,6 +44,7 @@ ROLE_ATTRIBUTE_LABELS: dict[str, str] = {
     AUTHOR: "Tác giả",
     ORIGINAL_AUTHOR: "Nguyên tác",
     RETELLER: "Người kể lại",
+    COMPILER: "Biên soạn",
     TRANSLATOR: "Người dịch",
     ILLUSTRATOR: "Minh họa",
 }
