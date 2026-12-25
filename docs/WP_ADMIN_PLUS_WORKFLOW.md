@@ -27,15 +27,20 @@ draft can be re-created over a group.
 
 1. Read the group from the wp-admin drafts list. `plan_book`: DONE languages are skipped, and an unlinked
    look-alike copy means HOLD (reconcile first, never a second copy).
-2. Whole-catalog snapshot (REST, read-only) immediately before the save.
+2. Whole-catalog snapshot (REST, read-only) immediately before the save:
+   `scripts/plus_readback.py snapshot <batch>/snap_<suffix>_<lang>_before.json`.
 3. Click the language's "+" on the VI row.
 4. `check_editor_prefill` must return nothing: language, source, group, **SKU equal to the canonical
    VI SKU**, no price. Otherwise close the editor without saving.
 5. Set only `EDITABLE_FIELDS`: title, description, short description (approved content, verbatim), and
    manage stock, stock 0, backorders yes. **Never touch the SKU**, prices or status.
 6. Click Save Draft (never Publish).
-7. Read back: `evaluate_readback` over the before/after snapshots plus the new product, then confirm the
-   link in the wp-admin list from every member.
+7. Read back: `scripts/plus_readback.py readback ... --take-after` runs `evaluate_readback` over the
+   before/after snapshots plus the new product and appends the line to `<batch>/checkpoints.jsonl`.
+   After DE, read the language columns in the wp-admin list from every member and run
+   `scripts/plus_readback.py book-pass` (`evaluate_book_group`: three distinct IDs, every member shows the
+   same group, all draft, empty prices, shared canonical SKU). The tool sends only GET requests; exit 2
+   means the remote state is unknown.
 8. Any finding stops the run. An uncertain save is never repeated: first look for the copy in wp-admin
    and REST.
 

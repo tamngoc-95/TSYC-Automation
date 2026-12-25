@@ -11,7 +11,7 @@ The process works end to end and has produced verified three-language draft grou
 and covered by tests: §6.3 authorization, catalog duplicate check, post-create verifier, "+" prefill and
 read-back rules, and owner-published exclusion. The remaining gaps don't block draft creation:
 
-- The snapshot / read-back runner for the "+" route exists only as a session scratch helper, not in Git.
+- The snapshot / read-back runner for the "+" route existed only as a session scratch helper. It is resolved on the same day: `scripts/plus_readback.py`.
 - EN/DE copies carry no product attributes (author, translator, publisher).
 - Supabase `woocommerce_language_products` has no EN/DE rows, and the batch 008/009 VI rows are missing too.
 
@@ -49,7 +49,7 @@ Multilingual groups by SKU:
 | C. VI content | PASS | `run_content_editorial.py` (draft → ≤3 edits → gates), content guide, storefront gates | none blocking |
 | C. EN/DE content | PASS | TRANSLATE `package-file` + `multilingual_consistency` + mixed-language gate; package SHA check before fill | none blocking |
 | D. VI draft creation | PASS | §6.3 auto-dispatch, preorder inventory, post-create GET verifier | none |
-| D. EN/DE "+" creation | WARNING | rules + read-back evaluator in `src/domain/wp_admin_plus_rules.py` (tested) | Driven by Claude in Chrome, so it needs the owner's `/chrome`. Snapshot/read-back runner is untracked (P1-1). |
+| D. EN/DE "+" creation | PASS | rules + read-back evaluator in `src/domain/wp_admin_plus_rules.py`, GET-only runner `scripts/plus_readback.py` (both tested) | Driven by Claude in Chrome, so it needs the owner's `/chrome` |
 | D. Polylang linking | PASS | native "+" creates the link; verified from all members in wp-admin | REST cannot read draft links (wp-admin only) |
 | D. Product attributes | WARNING | VI attributes from roles | EN/DE get none from "+" (P1-2); the author appears only as an attribute by policy, so EN/DE pages show no author |
 | D. Canonical SKU | PASS | shared group SKU, `SKU_LOST` / `SKU_NOT_SHARED` checks | WooCommerce "duplicated SKU" notice is cosmetic |
@@ -74,12 +74,7 @@ status/removal, image contract, discovery): **746 passed**.
 
 **P1 (useful, not blocking draft creation)**
 
-1. **Commit the "+" snapshot/read-back runner.** The minimum fix is to promote the scratch helper into `scripts/plus_readback.py`, with three subcommands:
-   - `snapshot`: REST GET of the whole catalog.
-   - `readback`: before/after snapshots plus a GET of the new product, then `evaluate_readback`, then a line appended to `<batch>/checkpoints.jsonl`.
-   - `book-pass`: writes the BOOK_PASS line from the IDs read in wp-admin.
-
-   The runner must stay GET-only and take the batch dir and product code as arguments (no hard-coded `FAHASA-2026-` prefix). Regression test: a fake reader proves that no non-GET call is made, and that a PASS/finding line is appended exactly once.
+1. **DONE 2026-12-25: commit the "+" snapshot/read-back runner.** It is now `scripts/plus_readback.py` 1.0.0, GET-only, with these subcommands: `snapshot`, `product`, `search`, `diff`, `readback`, and `book-pass` (the new rule is `wp_admin_plus_rules.evaluate_book_group`). Tests are in `tests/test_plus_readback.py`. A live read-only replay of the recorded 009-CAN-0004 DE save reproduced the original checkpoint line.
 2. **EN/DE attributes.** Design a separately authorized, tested REST `{"attributes"}` update, limited to new EN/DE drafts in a verified group. First prove in a lab or on one owner-approved draft that the update does not change the sibling SKU or stock. Until then, report `ATTRIBUTES_MISSING_EN_DE` per book.
 3. **Supabase language mapping.** Add an idempotent EN/DE writer, fed only from wp-admin-verified `BOOK_PASS` lines. Run the existing VI backfill for batches 008/009. Both are Supabase writes through repository scripts; the EN/DE writer needs code review first.
 4. **Refresh `latest_execution_report.json`** automatically at batch end, or retire it in favour of the batch folder.

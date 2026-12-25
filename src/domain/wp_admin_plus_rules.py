@@ -62,6 +62,16 @@ PRICE_WRITTEN = "PRICE_WRITTEN"
 INVENTORY_NOT_PREORDER = "INVENTORY_NOT_PREORDER"
 CONTENT_MISMATCH = "CONTENT_MISMATCH"
 
+# Book (complete-group) findings
+GROUP_SOURCE_MISSING = "GROUP_SOURCE_MISSING"
+GROUP_INCOMPLETE = "GROUP_INCOMPLETE"
+GROUP_IDS_NOT_DISTINCT = "GROUP_IDS_NOT_DISTINCT"
+LINK_NOT_READ = "LINK_NOT_READ"
+LINK_MISMATCH = "LINK_MISMATCH"
+BOOK_PASS = "BOOK_PASS"
+BOOK_PARTIAL = "BOOK_PARTIAL"
+BOOK_FAIL = "BOOK_FAIL"
+
 # Resume plan
 CREATE = "CREATE"
 DONE = "DONE"
@@ -226,6 +236,79 @@ def evaluate_readback(
         if not any(code.startswith(SKU_LOST) for code in findings):
             findings.append(SKU_NOT_SHARED)
     return ReadbackResult(new_id=new_id, findings=findings)
+
+
+def resolve_links(member_id: int, row: Mapping[str, Any]) -> dict[str, int | None]:
+    """One wp-admin list row's language columns as {lang: id}. ``SELF`` (the flag
+    column of the row's own language) resolves to the row's id; ``ADD``/empty is None."""
+    links: dict[str, int | None] = {}
+    for lang in wtg.SUPPORTED_LANGUAGES:
+        value = row.get(lang)
+        if value == "SELF":
+            links[lang] = member_id
+        else:
+            try:
+                links[lang] = int(value) if value not in (None, "", "ADD", "-") else None
+            except (TypeError, ValueError):
+                links[lang] = None
+    return links
+
+
+def evaluate_book_group(
+    member_links: Mapping[int, Mapping[str, Any]],
+    catalog: Mapping[int, Mapping[str, Any]],
+    *,
+    vi_id: int,
+    canonical_sku: str,
+) -> tuple[dict[str, int | None], list[str]]:
+    """Complete-group verdict for one book after its "+" saves.
+
+    ``member_links`` is the wp-admin product list read (the authoritative Polylang
+    link; REST cannot show a draft's link): member id -> {lang: id | "SELF" | "ADD"}.
+    ``catalog`` is a fresh REST read of the products (id -> fields).
+
+    Returns the group read from the VI row and the findings. Only
+    ``GROUP_INCOMPLETE`` findings mean a partial group (resume with the missing
+    language); anything else is a failure to reconcile, never to recreate.
+    """
+    findings: list[str] = []
+    if vi_id not in member_links:
+        return {lang: None for lang in wtg.SUPPORTED_LANGUAGES}, [f"{GROUP_SOURCE_MISSING}:{vi_id}"]
+    group = resolve_links(vi_id, member_links[vi_id])
+    if group.get(SOURCE_LANGUAGE) != vi_id:
+        findings.append(f"{GROUP_SOURCE_MISSING}:{vi_id}")
+    findings += [f"{GROUP_INCOMPLETE}:{lang}" for lang in TRANSLATION_LANGUAGES if not group.get(lang)]
+    ids = [pid for pid in group.values() if pid]
+    if len(ids) != len(set(ids)):
+        findings.append(GROUP_IDS_NOT_DISTINCT)
+    for pid in sorted(set(ids)):
+        if pid not in member_links:
+            findings.append(f"{LINK_NOT_READ}:{pid}")
+        elif resolve_links(pid, member_links[pid]) != group:
+            findings.append(f"{LINK_MISMATCH}:{pid}")
+        row = catalog.get(pid)
+        if row is None:
+            findings.append(f"{PRODUCT_GONE}:{pid}")
+            continue
+        if row.get("status") != "draft":
+            findings.append(f"{NOT_DRAFT}:{pid}")
+        if any(row.get(key) for key in ("regular_price", "sale_price", "price")):
+            findings.append(f"{PRICE_WRITTEN}:{pid}")
+        if not row.get("sku"):
+            findings.append(f"{SKU_LOST}:{pid}")
+        elif row.get("sku") != canonical_sku:
+            findings.append(f"{SKU_NOT_SHARED}:{pid}")
+    return group, findings
+
+
+def book_result(findings: Iterable[str]) -> str:
+    """BOOK_PASS without findings, BOOK_PARTIAL when only languages are missing, else BOOK_FAIL."""
+    codes = list(findings)
+    if not codes:
+        return BOOK_PASS
+    if all(code.startswith(f"{GROUP_INCOMPLETE}:") for code in codes):
+        return BOOK_PARTIAL
+    return BOOK_FAIL
 
 
 def plan_book(

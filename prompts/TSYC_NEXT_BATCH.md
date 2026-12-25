@@ -1,6 +1,6 @@
 # TSYC — Standard Autonomous Next-Batch Runner
 
-- **Version:** 1.1 (2026-12-25, corrections from `docs/TSYC_PROCESS_AUDIT_20261225.md`)
+- **Version:** 1.2 (2026-12-25: corrections from `docs/TSYC_PROCESS_AUDIT_20261225.md`; read-back tool `scripts/plus_readback.py`)
 - **Purpose:** Reusable Claude Code instructions for the next bounded Tiệm Sách Yêu Con (TSYC) Fahasa / approved-source preorder product batch.
 - **Batch target:** Up to 5 newly eligible books, each prepared as VI + EN + DE linked WooCommerce Drafts.
 - **Owner retains:** Supplier/availability approval, pricing, stock management when books arrive, and publishing.
@@ -70,8 +70,12 @@ Sequence: complete one book (VI, EN, DE, verification, checkpoint) before starti
 4. Preserve canonical SKU behavior established by the actual pilot: the VI SKU is the shared group SKU. Never clear the prefilled SKU or assign arbitrary replacement SKUs; do not bypass WooCommerce uniqueness checks. Reconcile all group members immediately after saving.
 5. Verify images against the approved metadata. The native `+` route copies no attributes, and no approved, tested way to add attributes to EN/DE exists yet. Do not improvise one: report `ATTRIBUTES_MISSING_EN_DE` for the book (VI keeps its attributes) and continue.
 6. Save Draft only; do not Publish. Do not set or change prices. Do not change any existing product's inventory.
-7. After each create, take the after-snapshot and read back new Woo ID, Draft status, language, content, SKU, price, image and native Polylang relationship with `wp_admin_plus_rules.evaluate_readback` (GET-only). Append its JSON result line to `<batch folder>/checkpoints.jsonl`. Compare target-group and relevant existing-product fields with before snapshots. Stop the batch on an unexplained same-group change. No tracked runner for snapshot + read-back exists yet (audit P1-1): if you write a session helper, it must only GET and call `evaluate_readback`, never re-implement its checks.
-8. After DE, read the links in the wp-admin list from all three members and append `{"book": ..., "group": {"vi":..,"en":..,"de":..}, "result": "BOOK_PASS"}` to `checkpoints.jsonl`.
+7. After each create, run the GET-only read-back tool, which takes the after-snapshot, evaluates the save with `wp_admin_plus_rules.evaluate_readback` (new Woo ID, Draft status, content, shared SKU, empty prices, preorder stock, no unexpected change to any existing product) and appends the result line to `<batch folder>/checkpoints.jsonl`:
+   `.venv/Scripts/python.exe scripts/plus_readback.py readback --batch-dir <batch folder> --product-code TSYC-<CANDIDATE_CODE> --lang en|de --new-id <new ID> --group <VI>[,<EN>] --package-dir <queue>/<stamp>/packages --take-after [--next-snapshot snap_<suffix>_de_before.json]`
+   Take before-snapshots with `scripts/plus_readback.py snapshot <batch folder>/snap_<suffix>_<lang>_before.json`. Exit 0 = PASS; 1 = findings (stop the batch); 2 = read failed (state unknown: reconcile, never re-save).
+8. After DE, read the language columns in the wp-admin list from all three members (IDs only) and record the group verdict:
+   `.venv/Scripts/python.exe scripts/plus_readback.py book-pass --batch-dir <batch folder> --product-code TSYC-<CANDIDATE_CODE> --vi-id <VI> --links-json '{"<VI>":{"vi":"SELF","en":"<EN>","de":"<DE>"}, ...}' --package-dir <...>/packages`
+   `BOOK_PASS` completes the book; `BOOK_PARTIAL` means a language is still missing (resume with that language only); `BOOK_FAIL` stops the batch for reconciliation.
 9. If a partial group exists, resume by creating only the missing language after remote reconciliation. Never create a duplicate in response to a timeout.
 
 ### 4.3 Complete-group verification
