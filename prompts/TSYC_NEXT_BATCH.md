@@ -1,6 +1,6 @@
 # TSYC — Standard Autonomous Next-Batch Runner
 
-- **Version:** 1.2 (2026-12-25: corrections from `docs/TSYC_PROCESS_AUDIT_20261225.md`; read-back tool `scripts/plus_readback.py`)
+- **Version:** 1.3 (2026-12-25: §2.1 permission preflight and minimal browser interactions, `--max-books 1`, backorders radio; 1.2: corrections from `docs/TSYC_PROCESS_AUDIT_20261225.md`; read-back tool `scripts/plus_readback.py`)
 - **Purpose:** Reusable Claude Code instructions for the next bounded Tiệm Sách Yêu Con (TSYC) Fahasa / approved-source preorder product batch.
 - **Batch target:** Up to 5 newly eligible books, each prepared as VI + EN + DE linked WooCommerce Drafts.
 - **Owner retains:** Supplier/availability approval, pricing, stock management when books arrive, and publishing.
@@ -41,6 +41,14 @@ Before any production write:
 5. Save a fresh, minimal before-state snapshot of affected products and their translation group. Snapshot/store logs must remain private and gitignored. Avoid exporting customer/order data unless strictly necessary.
 6. If Chrome is disconnected, unauthorized or unauthenticated, stop before writing, persist `WAITING_FOR_BROWSER_AUTH` and report the exact action required (e.g. `/chrome` and login in the selected tab). Do not loop indefinitely or launch a second session.
 
+### 2.1 Permission preflight (before the first production write)
+
+1. One read-only page script on the wp-admin Products list proves, in a single call, that the Chrome tools are permitted, the session is logged in (admin bar present) and the Polylang language columns render. If the call is refused by a permission prompt, stop before any write and report it; do not try a workaround.
+2. Note which steps will prompt in this session: Claude-in-Chrome tools (`navigate`, `javascript_tool`) prompt on every call unless the owner has allowed them; `mcp__supabase-tsyc__execute_sql` and `Edit(./prompts/**)`, `Edit(./docs/**)`, `git add/commit/push` are configured to ask (`.claude/settings.json`) and must keep asking. Never change permission settings yourself; propose changes in the report.
+3. A denied permission prompt is an interruption, not a failure: the denied call did not run. Record the step as `LAST_ATTEMPTED`, then prove remote state with `plus_readback.py snapshot` + `diff` against the step's before-snapshot (count, max ID, `NEW` rows) before resuming only the missing step.
+4. Minimum browser interactions per language: (a) one list read that serves both the look-alike search and the group check, (b) open the `+` editor, (c) one prefill read, (d) one combined fill + guarded Save Draft call that clicks only when every hash and field check passes. Find the new product ID with `plus_readback.py snapshot` + `diff` (exactly one `NEW` row) instead of another page read. After the last book, one list search on the batch SKU prefix reads the links of every group at once.
+5. Checkpoints: a whole-catalog before-snapshot immediately before every create, and a `checkpoints.jsonl` line immediately after every verified create (VI_CREATE, EN/DE read-back, BOOK_PASS).
+
 ## 3. Bounded candidate discovery and approval
 
 1. Process up to **5 eligible new logical books**, not five arbitrary search hits. Use existing incremental discovery and project-approved Fahasa/Facebook/reference sources according to their respective policies. Fix the candidate allowlist before production writes; never expand it during execution.
@@ -65,18 +73,19 @@ Sequence: complete one book (VI, EN, DE, verification, checkpoint) before starti
 ### 4.2 EN and DE drafts via native Polylang
 
 1. Confirm the authorized authenticated browser workflow can use the site's native Polylang `+` functionality for the verified VI source (`docs/WP_ADMIN_PLUS_WORKFLOW.md`). Do not assume a generic Woo REST POST automatically creates the link. A `+` on a published or priced VI product is refused.
-2. Build the EN/DE fill package from the APPROVED content (local files only): `.venv/Scripts/python.exe scripts/prepare_multilingual_queue.py build --product-code TSYC-<CANDIDATE_CODE> --out-dir <batch folder>/queue_<nnnn>`. It refuses owner-published books (`OWNER_MANAGED_PUBLISHED`). Fill the editor only from this package, and only after the SHA-256 of the text placed in the page equals the package hash.
+2. Build the EN/DE fill package from the APPROVED content (local files only): `.venv/Scripts/python.exe scripts/prepare_multilingual_queue.py build --product-code TSYC-<CANDIDATE_CODE> --max-books 1 --out-dir <batch folder>/queue_<nnnn>` (`--max-books` is required; without it the build exits 3). It refuses owner-published books (`OWNER_MANAGED_PUBLISHED`). Fill the editor only from this package, and only after the SHA-256 of the text placed in the page equals the package hash.
 3. For each missing language in order EN → DE, inspect whether the translation already exists or a prior create is uncertain. Take the whole-catalog before-snapshot (REST, read-only), open the corresponding native `+`, confirm target language and source VI relationship (`check_editor_prefill` must report nothing), and use only the correct APPROVED localized title, long description and short description. No internal provenance notes or source-language text left in the translation.
 4. Preserve canonical SKU behavior established by the actual pilot: the VI SKU is the shared group SKU. Never clear the prefilled SKU or assign arbitrary replacement SKUs; do not bypass WooCommerce uniqueness checks. Reconcile all group members immediately after saving.
 5. Verify images against the approved metadata. The native `+` route copies no attributes, and no approved, tested way to add attributes to EN/DE exists yet. Do not improvise one: report `ATTRIBUTES_MISSING_EN_DE` for the book (VI keeps its attributes) and continue.
-6. Save Draft only; do not Publish. Do not set or change prices. Do not change any existing product's inventory.
-7. After each create, run the GET-only read-back tool, which takes the after-snapshot, evaluates the save with `wp_admin_plus_rules.evaluate_readback` (new Woo ID, Draft status, content, shared SKU, empty prices, preorder stock, no unexpected change to any existing product) and appends the result line to `<batch folder>/checkpoints.jsonl`:
+6. Preorder fields in the `+` editor: tick `#_manage_stock`, set `#_stock` to 0, and select the `yes` radio of the `_backorders` radio group (`[name="_backorders"][value="yes"]`; there is no `#_backorders` select). TinyMCE re-serializes entities, so compare the textarea's visible text (not raw HTML) with the package after `tinymce.save()`.
+7. Save Draft only; do not Publish. Do not set or change prices. Do not change any existing product's inventory.
+8. After each create, run the GET-only read-back tool, which takes the after-snapshot, evaluates the save with `wp_admin_plus_rules.evaluate_readback` (new Woo ID, Draft status, content, shared SKU, empty prices, preorder stock, no unexpected change to any existing product) and appends the result line to `<batch folder>/checkpoints.jsonl`:
    `.venv/Scripts/python.exe scripts/plus_readback.py readback --batch-dir <batch folder> --product-code TSYC-<CANDIDATE_CODE> --lang en|de --new-id <new ID> --group <VI>[,<EN>] --package-dir <queue>/<stamp>/packages --take-after [--next-snapshot snap_<suffix>_de_before.json]`
    Take before-snapshots with `scripts/plus_readback.py snapshot <batch folder>/snap_<suffix>_<lang>_before.json`. Exit 0 = PASS; 1 = findings (stop the batch); 2 = read failed (state unknown: reconcile, never re-save).
-8. After DE, read the language columns in the wp-admin list from all three members (IDs only) and record the group verdict:
+9. After DE, read the language columns in the wp-admin list from all three members (IDs only) and record the group verdict:
    `.venv/Scripts/python.exe scripts/plus_readback.py book-pass --batch-dir <batch folder> --product-code TSYC-<CANDIDATE_CODE> --vi-id <VI> --links-json '{"<VI>":{"vi":"SELF","en":"<EN>","de":"<DE>"}, ...}' --package-dir <...>/packages`
    It also checks the shared SKU, draft status, empty prices and the approved EN/DE text of every member. `BOOK_PASS` completes the book; `BOOK_PARTIAL` means a language is still missing (resume with that language only); `BOOK_FAIL` stops the batch for reconciliation.
-9. If a partial group exists, resume by creating only the missing language after remote reconciliation. Never create a duplicate in response to a timeout.
+10. If a partial group exists, resume by creating only the missing language after remote reconciliation. Never create a duplicate in response to a timeout.
 
 ### 4.3 Complete-group verification
 
