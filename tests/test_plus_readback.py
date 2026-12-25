@@ -102,7 +102,7 @@ def links_trio():
 
 
 def catalog_trio(**overrides):
-    rows = {VI: row(VI), EN: row(EN), DE: row(DE)}
+    rows = {VI: {**row(VI), "name": "Cuốn sách nhỏ"}, EN: {**row(EN), **CONTENT["en"]}, DE: {**row(DE), **CONTENT["de"]}}
     for pid, changes in overrides.items():
         rows[int(pid)].update(changes)
     return rows
@@ -172,6 +172,31 @@ def test_group_member_state_is_checked(changes, expected):
     _, findings = rules.evaluate_book_group(links_trio(), catalog_trio(**{str(DE): changes}),
                                             vi_id=VI, canonical_sku=SKU)
     assert findings == [f"{expected}:{DE}"]
+
+
+def test_approved_content_of_finished_group_passes_despite_editor_rewrapping():
+    catalog = catalog_trio(**{str(EN): {"description": "<p>A gentle\n story.</p>\n"}})
+    _, findings = rules.evaluate_book_group(links_trio(), catalog, vi_id=VI, canonical_sku=SKU,
+                                            expected_content=CONTENT)
+    assert findings == []
+
+
+@pytest.mark.parametrize("lang, pid, field", [
+    ("en", EN, "name"), ("de", DE, "description"), ("de", DE, "short_description"),
+])
+def test_finished_group_with_unapproved_text_fails(lang, pid, field):
+    catalog = catalog_trio(**{str(pid): {field: "Vietnamese text left from the + prefill"}})
+    _, findings = rules.evaluate_book_group(links_trio(), catalog, vi_id=VI, canonical_sku=SKU,
+                                            expected_content=CONTENT)
+    assert findings == [f"{rules.CONTENT_MISMATCH}:{lang}:{field}"]
+    assert rules.book_result(findings) == rules.BOOK_FAIL
+
+
+def test_content_of_missing_language_is_not_double_reported():
+    links = {VI: {"vi": "SELF", "en": str(EN), "de": "ADD"}, EN: {"vi": str(VI), "en": "SELF", "de": "ADD"}}
+    _, findings = rules.evaluate_book_group(links, catalog_trio(), vi_id=VI, canonical_sku=SKU,
+                                            expected_content=CONTENT)
+    assert findings == [f"{rules.GROUP_INCOMPLETE}:de"]
 
 
 def test_group_member_gone_from_rest():
@@ -391,6 +416,24 @@ def test_cli_book_pass_appends_legacy_book_line(tmp_path):
     assert line["group"] == {"vi": VI, "en": EN, "de": DE}
     assert line["links"] == pr.LINKS_NOTE
     assert {"book", "group", "links", "result"} <= set(line)
+
+
+def test_cli_book_pass_checks_approved_package_content(tmp_path):
+    batch, pkg_dir = write_batch(tmp_path, {VI: row(VI)})
+    links = {str(k): v for k, v in links_trio().items()}
+    fake = FakeGet(products=catalog_trio(**{str(DE): {"name": "Cuốn sách nhỏ"}}))
+    code = pr.run(["book-pass", "--batch-dir", str(batch), "--product-code", CODE, "--vi-id", str(VI),
+                   "--links-json", json.dumps(links), "--package-dir", str(pkg_dir)], env=ENV, http_get=fake)
+    assert code == pr.EXIT_FINDINGS
+    line = checkpoint_lines(batch)[0]
+    assert line["result"] == rules.BOOK_FAIL
+    assert line["findings"] == [f"{rules.CONTENT_MISMATCH}:de:name"]
+
+
+def test_tool_has_no_hardcoded_runtime_values():
+    source = (ROOT / "scripts" / "plus_readback.py").read_text(encoding="utf-8")
+    for needle in ("Browser 1", "TAM-VO", "scratchpad", "C:/Users", "20261214_batch", "multilingual_queue/2026"):
+        assert needle not in source
 
 
 def test_cli_book_pass_partial_group_exits_1(tmp_path):

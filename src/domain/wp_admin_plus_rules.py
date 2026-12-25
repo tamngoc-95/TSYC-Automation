@@ -260,8 +260,13 @@ def evaluate_book_group(
     *,
     vi_id: int,
     canonical_sku: str,
+    expected_content: Mapping[str, Mapping[str, str]] | None = None,
 ) -> tuple[dict[str, int | None], list[str]]:
     """Complete-group verdict for one book after its "+" saves.
+
+    ``expected_content`` maps a translation language to its APPROVED package content
+    (name, description, short_description); a linked member whose visible text
+    differs gets ``CONTENT_MISMATCH:<lang>:<field>``.
 
     ``member_links`` is the wp-admin product list read (the authoritative Polylang
     link; REST cannot show a draft's link): member id -> {lang: id | "SELF" | "ADD"}.
@@ -298,6 +303,13 @@ def evaluate_book_group(
             findings.append(f"{SKU_LOST}:{pid}")
         elif row.get("sku") != canonical_sku:
             findings.append(f"{SKU_NOT_SHARED}:{pid}")
+    for lang, content in (expected_content or {}).items():
+        row = catalog.get(group.get(lang) or -1)
+        if row is None:
+            continue  # missing member already reported (GROUP_INCOMPLETE / PRODUCT_GONE)
+        for key in ("name", "description", "short_description"):
+            if _text(row.get(key)) != _text(content.get(key)):
+                findings.append(f"{CONTENT_MISMATCH}:{lang}:{key}")
     return group, findings
 
 

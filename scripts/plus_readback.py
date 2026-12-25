@@ -36,9 +36,9 @@ never retry a save on it).
 Usage:
   .venv/Scripts/python.exe scripts/plus_readback.py snapshot <batch>/snap_00_start.json
   .venv/Scripts/python.exe scripts/plus_readback.py readback --batch-dir <batch> \
-      --product-code TSYC-FAHASA-2026-009-CAN-0005 --lang en --new-id 5700 --group 5699 \
+      --product-code <PRODUCT_CODE> --lang en --new-id <EN_ID> --group <VI_ID> \
       --package-dir <batch>/queue_0005/<stamp>/packages --take-after \
-      --next-snapshot snap_009-CAN-0005_de_before.json
+      --next-snapshot snap_<suffix>_de_before.json
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ from src.cli_bootstrap import configure_utf8_console  # noqa: E402
 from src.domain import wp_admin_plus_rules as rules  # noqa: E402
 
 TOOL_NAME = "plus_readback"
-TOOL_VERSION = "1.0.0"
+TOOL_VERSION = "1.1.0"
 USER_AGENT = f"tsyc-{TOOL_NAME}/{TOOL_VERSION}"
 PAGE_SIZE = 100
 MAX_PAGES = 200
@@ -281,8 +281,10 @@ def book_line(
         product = reader.product_edit(pid)
         if product is not None:
             catalog[pid] = product
+    expected = {lang: package_content(package, lang) for lang in rules.TRANSLATION_LANGUAGES
+                if lang in (package.get("languages") or {})}
     group, findings = rules.evaluate_book_group(member_links, catalog, vi_id=int(vi_id),
-                                                canonical_sku=package_sku(package))
+                                                canonical_sku=package_sku(package), expected_content=expected)
     result = rules.book_result(findings)
     return {
         "book": product_code, "group": group,

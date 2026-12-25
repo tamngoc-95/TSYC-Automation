@@ -75,7 +75,7 @@ Sequence: complete one book (VI, EN, DE, verification, checkpoint) before starti
    Take before-snapshots with `scripts/plus_readback.py snapshot <batch folder>/snap_<suffix>_<lang>_before.json`. Exit 0 = PASS; 1 = findings (stop the batch); 2 = read failed (state unknown: reconcile, never re-save).
 8. After DE, read the language columns in the wp-admin list from all three members (IDs only) and record the group verdict:
    `.venv/Scripts/python.exe scripts/plus_readback.py book-pass --batch-dir <batch folder> --product-code TSYC-<CANDIDATE_CODE> --vi-id <VI> --links-json '{"<VI>":{"vi":"SELF","en":"<EN>","de":"<DE>"}, ...}' --package-dir <...>/packages`
-   `BOOK_PASS` completes the book; `BOOK_PARTIAL` means a language is still missing (resume with that language only); `BOOK_FAIL` stops the batch for reconciliation.
+   It also checks the shared SKU, draft status, empty prices and the approved EN/DE text of every member. `BOOK_PASS` completes the book; `BOOK_PARTIAL` means a language is still missing (resume with that language only); `BOOK_FAIL` stops the batch for reconciliation.
 9. If a partial group exists, resume by creating only the missing language after remote reconciliation. Never create a duplicate in response to a timeout.
 
 ### 4.3 Complete-group verification

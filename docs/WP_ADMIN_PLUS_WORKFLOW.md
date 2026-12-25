@@ -39,7 +39,7 @@ draft can be re-created over a group.
    before/after snapshots plus the new product and appends the line to `<batch>/checkpoints.jsonl`.
    After DE, read the language columns in the wp-admin list from every member and run
    `scripts/plus_readback.py book-pass` (`evaluate_book_group`: three distinct IDs, every member shows the
-   same group, all draft, empty prices, shared canonical SKU). The tool sends only GET requests; exit 2
+   same group, all draft, empty prices, shared canonical SKU, approved EN/DE text). The tool sends only GET requests; exit 2
    means the remote state is unknown.
 8. Any finding stops the run. An uncertain save is never repeated: first look for the copy in wp-admin
    and REST.
