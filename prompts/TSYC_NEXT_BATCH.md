@@ -1,6 +1,6 @@
 # TSYC — Standard Autonomous Next-Batch Runner
 
-- **Version:** 1.0
+- **Version:** 1.1 (2026-12-25, corrections from `docs/TSYC_PROCESS_AUDIT_20261225.md`)
 - **Purpose:** Reusable Claude Code instructions for the next bounded Tiệm Sách Yêu Con (TSYC) Fahasa / approved-source preorder product batch.
 - **Batch target:** Up to 5 newly eligible books, each prepared as VI + EN + DE linked WooCommerce Drafts.
 - **Owner retains:** Supplier/availability approval, pricing, stock management when books arrive, and publishing.
@@ -24,9 +24,9 @@
 
 ## 1. Read and reconcile before every run
 
-1. Read and obey `CLAUDE.md`, `CLAUDE_AUTOMATION.md`, `docs/content_style/TSYC_CONTENT_GUIDE.md`, `docs/TSYC_RUNBOOK.md`, `docs/WP_ADMIN_PLUS_WORKFLOW.md`, `docs/PREORDER_MULTILINGUAL_WORKFLOW.md`, `docs/MULTILINGUAL_DRAFT_QUEUE.md`, `docs/POLYLANG_BRIDGE.md` and applicable approved policies. If filenames have moved, locate their current equivalents rather than inventing content.
-2. Locate the newest verified checkpoint and actual execution report (batch folders under `data/output/multilingual_pilot/`, plus `data/processed/orchestration/latest_execution_report.json`), including any interrupted per-save log. Inspect Git branch/status; preserve in-progress user changes. Do not force-push, amend, reset or automatically merge.
-3. Read-only reconcile all affected candidate codes, canonical VI SKUs, Woo IDs, translation relationships, draft/published/trash status, and uncertain creates (`scripts/audit_woo_remote_status.py`, `scripts/audit_woo_translation_groups.py`). Include trash and owner-edited copies in duplicate checks. Treat an unproven Polylang/SKU relationship as a conflict, not a match.
+1. Read and obey `CLAUDE.md`, `CLAUDE_AUTOMATION.md` and `docs/WP_ADMIN_PLUS_WORKFLOW.md` every run. Read `docs/content_style/TSYC_CONTENT_GUIDE.md` and the relevant examples before any content stage (skip if every queued book already has VI/EN/DE APPROVED). Consult `docs/TSYC_RUNBOOK.md` (7a–7c), `docs/MULTILINGUAL_DRAFT_QUEUE.md` and `docs/PREORDER_MULTILINGUAL_WORKFLOW.md` when a step needs them; `docs/POLYLANG_BRIDGE.md` describes the unused bridge route and is background only. If filenames have moved, locate their current equivalents rather than inventing content.
+2. Locate the newest batch folder under `data/output/multilingual_pilot/` (`<date>_batch<nnn>/`). Its `checkpoints.jsonl` (one `PASS` line per verified save, one `BOOK_PASS` line per verified group) and any `RESUME_CHECKPOINT_*.json` are the authoritative local record. `data/processed/orchestration/latest_execution_report.json` is only current if its date is newer than the batch folder; otherwise treat it as `STALE_EVIDENCE`. A save with a `PASS` line but no `BOOK_PASS` means the group links were not yet confirmed: re-read them in wp-admin, do not recreate. Inspect Git branch/status; preserve in-progress user changes. Do not force-push, amend, reset or automatically merge.
+3. Read-only reconcile all affected candidate codes, canonical VI SKUs, Woo IDs, translation relationships, draft/published/trash status, and uncertain creates (`scripts/audit_woo_remote_status.py --plan`, `scripts/audit_woo_translation_groups.py`). Include trash and owner-edited copies in duplicate checks. Treat an unproven Polylang/SKU relationship as a conflict, not a match. Note: `owner_modified_after_sync=true` on a VI draft whose classification is `CONSISTENT` is the expected effect of a "+" save (it bumps every sibling's `date_modified_gmt`). It is not owner work by itself; owner work means a changed status, price, stock, title or content.
 4. Compare stored vs derived state, particularly owner-published VI products. Update local status only through an already approved reconciliation procedure; never overwrite owner-maintained Woo content.
 5. Recover the latest candidate queue. First use fully prepared eligible candidates; then verify remaining candidate-specific evidence; only then perform bounded incremental discovery to fill capacity. Do not reprocess the previous batch.
 
@@ -35,7 +35,7 @@
 Before any production write:
 
 1. Run `.venv/Scripts/python.exe scripts/preflight_pipeline.py` (read-only). Continue only on `READY_FOR_BATCH`.
-2. Verify the currently selected Claude-in-Chrome browser is connected, actually logged in to `https://tiemsachyeucon.com/wp-admin/`, and can read the Products screen and native Polylang language columns. Historical `Browser 1` worked and `TAM-VO` previously lacked login, but do not assume either is still authenticated. Select the verified session; never ask for or enter user passwords.
+2. Verify the currently selected Claude-in-Chrome browser is connected, actually logged in to `https://tiemsachyeucon.com/wp-admin/`, and can read the Products screen and native Polylang language columns. Historical `Browser 1` worked (last verified 2026-12-25) and `TAM-VO` previously lacked login, but do not assume either is still authenticated. Select the verified session; never ask for or enter user passwords. Page-script results must return only IDs, SKUs and language codes: results that contain URLs or query strings are blocked by the extension.
 3. Confirm no other production writer is active; confirm required write permissions and standing authorization for this precise operation are effective.
 4. Perform read-only duplicate, removed-product, SKU, identity, translation, owner-edit and remote-state checks immediately before creating a product. Check recent activity in the target translation group, not just unrelated catalog modifications.
 5. Save a fresh, minimal before-state snapshot of affected products and their translation group. Snapshot/store logs must remain private and gitignored. Avoid exporting customer/order data unless strictly necessary.
@@ -58,19 +58,21 @@ Sequence: complete one book (VI, EN, DE, verification, checkpoint) before starti
 ### 4.1 VI draft
 
 1. Recheck exact identity, canonical SKU and duplicate state (mandatory catalog identity check, `docs/TSYC_RUNBOOK.md` 7a); reserve/reconcile the operation in the existing writer-lock/sync-record flow.
-2. Use the approved existing VI Woo draft creator (`scripts/run_batch.py` → `scripts/create_woocommerce_draft.py`); never bypass standing policies. Create only if not already present.
+2. Use the approved existing VI Woo draft creator, one book at a time: `.venv/Scripts/python.exe scripts/run_batch.py --candidate-code <CANDIDATE_CODE> --max-candidates 1 --non-interactive` (run it in the background with a log file in the batch folder; long runs exceed the 10-minute shell cap). An eligible `FAHASA-` candidate is created under §6.3 without `--allow-woo-draft`. Any other candidate stops at `READY_FOR_DRAFT`, and you report it. Never add `--allow-woo-draft` without the owner's bounded approval naming that candidate. Create only if not already present. Create a VI draft only after the browser preflight passed, so EN/DE can follow immediately; a VI-only draft risks the owner pricing or publishing it first, which closes the "+" route.
 3. Ensure `status=draft`, price fields empty, and the documented preorder configuration (`manage_stock=true`, `stock_quantity=0`, `backorders=yes`); keep existing stock/business settings untouched.
 4. Read back exact Woo ID, canonical SKU, images, approved VI content, metadata and Draft status. Save checkpoint. If uncertain, reconcile before further create attempts.
 
 ### 4.2 EN and DE drafts via native Polylang
 
 1. Confirm the authorized authenticated browser workflow can use the site's native Polylang `+` functionality for the verified VI source (`docs/WP_ADMIN_PLUS_WORKFLOW.md`). Do not assume a generic Woo REST POST automatically creates the link. A `+` on a published or priced VI product is refused.
-2. For each missing language in order EN → DE, inspect whether the translation already exists or a prior create is uncertain. Open the corresponding native `+`, confirm target language and source VI relationship (`check_editor_prefill` must report nothing), and use only the correct APPROVED localized title, long description and short description. No internal provenance notes or source-language text left in the translation.
-3. Preserve canonical SKU behavior established by the actual pilot: the VI SKU is the shared group SKU. Never clear the prefilled SKU or assign arbitrary replacement SKUs; do not bypass WooCommerce uniqueness checks. Reconcile all group members immediately after saving.
-4. Verify images and supported attributes such as author, translator, illustrator, publisher and edition against the approved metadata. If the native `+` route omits attributes, attempt only a separately authorized, tested safe way to fill them on new Drafts, otherwise report the missing fields rather than altering a published product.
-5. Save Draft only; do not Publish. Do not set or change prices. Do not change any existing product's inventory.
-6. After each create, read back new Woo ID, Draft status, language, content, SKU, price, image and native Polylang relationship (`evaluate_readback`). Compare target-group and relevant existing-product fields with before snapshots. Stop the batch on an unexplained same-group change.
-7. If a partial group exists, resume by creating only the missing language after remote reconciliation. Never create a duplicate in response to a timeout.
+2. Build the EN/DE fill package from the APPROVED content (local files only): `.venv/Scripts/python.exe scripts/prepare_multilingual_queue.py build --product-code TSYC-<CANDIDATE_CODE> --out-dir <batch folder>/queue_<nnnn>`. It refuses owner-published books (`OWNER_MANAGED_PUBLISHED`). Fill the editor only from this package, and only after the SHA-256 of the text placed in the page equals the package hash.
+3. For each missing language in order EN → DE, inspect whether the translation already exists or a prior create is uncertain. Take the whole-catalog before-snapshot (REST, read-only), open the corresponding native `+`, confirm target language and source VI relationship (`check_editor_prefill` must report nothing), and use only the correct APPROVED localized title, long description and short description. No internal provenance notes or source-language text left in the translation.
+4. Preserve canonical SKU behavior established by the actual pilot: the VI SKU is the shared group SKU. Never clear the prefilled SKU or assign arbitrary replacement SKUs; do not bypass WooCommerce uniqueness checks. Reconcile all group members immediately after saving.
+5. Verify images against the approved metadata. The native `+` route copies no attributes, and no approved, tested way to add attributes to EN/DE exists yet. Do not improvise one: report `ATTRIBUTES_MISSING_EN_DE` for the book (VI keeps its attributes) and continue.
+6. Save Draft only; do not Publish. Do not set or change prices. Do not change any existing product's inventory.
+7. After each create, take the after-snapshot and read back new Woo ID, Draft status, language, content, SKU, price, image and native Polylang relationship with `wp_admin_plus_rules.evaluate_readback` (GET-only). Append its JSON result line to `<batch folder>/checkpoints.jsonl`. Compare target-group and relevant existing-product fields with before snapshots. Stop the batch on an unexplained same-group change. No tracked runner for snapshot + read-back exists yet (audit P1-1): if you write a session helper, it must only GET and call `evaluate_readback`, never re-implement its checks.
+8. After DE, read the links in the wp-admin list from all three members and append `{"book": ..., "group": {"vi":..,"en":..,"de":..}, "result": "BOOK_PASS"}` to `checkpoints.jsonl`.
+9. If a partial group exists, resume by creating only the missing language after remote reconciliation. Never create a duplicate in response to a timeout.
 
 ### 4.3 Complete-group verification
 
@@ -81,7 +83,7 @@ A complete book must have:
 - Newly created products remain Draft and unpriced; no unexpected SKU loss, price/stock changes, publication, owner edits, or unrelated product modifications.
 - A durable candidate-level checkpoint containing each confirmed Woo ID, content version, verification timestamp, links, validation results and pending actions.
 
-Do not treat a local Supabase language-mapping row as authoritative proof of the WordPress link. Existing EN/DE links may be live on WordPress even when mapping rows are missing. Record verified Woo IDs and links privately; do not write into `woocommerce_language_products` without an approved idempotent writer and permission. Missing DB mapping is a follow-up, not a reason to recreate translations.
+Do not treat a local Supabase language-mapping row as authoritative proof of the WordPress link. Existing EN/DE links may be live on WordPress even when mapping rows are missing. Record verified Woo IDs and links privately; do not write into `woocommerce_language_products` without an approved idempotent writer and permission. Missing DB mapping is a follow-up, not a reason to recreate translations. (As of 2026-12-25, `woocommerce_language_products` holds 180 VI rows and 0 EN/DE rows; the batch 008/009 VI rows are not backfilled either.)
 
 ## 5. Interruptions, usage limits and resume
 
@@ -103,6 +105,7 @@ Do not treat a local Supabase language-mapping row as authoritative proof of the
 
 - Runtime logs, private snapshots, approved content exports that contain store-private information, credentials, cookies and customer/order data must stay gitignored (`data/output/`, `data/processed/`). Never commit secrets, `.env`, browser profiles or `.wpress` exports.
 - When code/template/docs changed: review diff, run relevant regression checks, then commit and push to the appropriate feature branch only where project policy permits. Do not force-push or merge automatically. No Git commit is needed when no tracked files changed.
+- At batch end (or safe interruption), write `BATCH_CHECKPOINT.json` in the batch folder and refresh `data/processed/orchestration/latest_execution_report.json` so the next run does not start from stale evidence.
 - Update a stable batch report and checkpoint with exact references and terminal status. Print concise, factual counts, not planned actions framed as success.
 
 ### Required final report
@@ -125,6 +128,6 @@ NEXT: <first eligible candidate or one precise blocker>
 
 ## 8. Short invocation for future sessions
 
-> Read `prompts/TSYC_NEXT_BATCH.md`, obey `CLAUDE.md` and standing authorization, reconcile the latest live state and checkpoint, then run the **next bounded batch of up to 5 new eligible books**, completing and verifying VI/EN/DE native Polylang Drafts for each. Skip owner-published/removed/duplicate books. Never publish or write prices, never blindly retry, and provide the required final report.
+> Read `prompts/TSYC_NEXT_BATCH.md`, obey `CLAUDE.md` and standing authorization, reconcile the latest live state and the newest batch folder's `checkpoints.jsonl` (finish its unfinished books first), then run the **next bounded batch of up to 5 new eligible books**, completing and verifying VI/EN/DE native Polylang Drafts for each. Skip owner-published/removed/duplicate books. Never publish or write prices, never blindly retry, and provide the required final report.
 
 **Final success:** Up to five new, fully verified, linked, unpublished and unpriced VI/EN/DE groups, ready for the shop owner to review. If fewer than five are eligible, accurately report the smaller result and why.
